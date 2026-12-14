@@ -1,0 +1,15 @@
+# Local Python environment and interpreter caches.
+/.venv/
+/.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Packaging outputs.
+*.egg-info/
+/build/
+/dist/
+
+# Generated designs, arrays, figures, and reports stay on the local filesystem.
+/results/

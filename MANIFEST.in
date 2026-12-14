@@ -1,0 +1,6 @@
+include .gitignore
+include .python-version
+include uv.lock
+include example_config.json
+recursive-include docs *.md
+recursive-include tests *.py

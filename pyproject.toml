@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modulator-design"
+version = "0.1.0"
+description = "Constrained random circular-hole X-ray phase modulator design and correlation analysis"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "jax>=0.12.0.1,<0.13",
+    "markdown-it-py>=4.2,<5",
+    "matplotlib>=3.11.2,<4",
+    "numba>=0.68.1,<0.69",
+    "numpy>=2.5.4,<3",
+    "scipy>=1.18.1,<2",
+]
+
+[project.scripts]
+modulator-design = "design_modulator:main"
+modulator-report = "build_html_report:main"
+
+[dependency-groups]
+gpu = [
+    "jax[cuda13]>=0.12.0.1,<0.13; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[tool.uv]
+default-groups = ["gpu"]
+
+[tool.setuptools]
+py-modules = ["design_modulator", "build_html_report"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["modulator", "modulator.*"]
