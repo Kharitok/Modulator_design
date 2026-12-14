@@ -1,0 +1,17 @@
+{
+  "side_um": 10.0,
+  "diameter_nm": 300.0,
+  "separation_nm": 450.0,
+  "pixel_nm": 10.0,
+  "fill_fraction": 0.30,
+  "chains": 3,
+  "seed": 42,
+  "burn_sweeps": 6000,
+  "sample_sweeps": 4000,
+  "snapshots": 8,
+  "relax_steps": 2500,
+  "init_attempts": 12,
+  "backend": "jax",
+  "pad_factor": 1,
+  "references": 24
+}
