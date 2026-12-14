@@ -1,300 +1,307 @@
 # Random circular-hole X-ray phase modulator
 
-Generate continuous hole-center coordinates subject to hard wall and minimum
-center-spacing constraints, rasterize an ideal pi-phase mask, and inspect its
-two-dimensional diffraction and real-space correlations. All lengths inside
-the Python API are in **micrometers**. The CLI uses nm for hole size, spacing,
-and raster pixels, and um for the overall extent.
+Design a square or rectangular X-ray phase modulator containing circular holes
+with a configurable diameter, count or area fraction, and minimum center
+spacing. The program samples constrained random arrangements, calculates their
+two-dimensional diffraction, and exports layouts and spatial-correlation
+statistics.
 
-Completed reference runs: [HTML report with embedded figures](results/REPORT.html),
-[results and interpretation](results/REPORT.md),
-[density comparison](results/density_comparison.png).
+The default design is a **10 × 10 µm square with 300 nm diameter holes,
+450 nm minimum center spacing, 10 nm pixels, and at least 30% hole area**.
+This requires 425 holes and gives 30.0415% continuous hole area, with a minimum
+edge-to-edge gap of 150 nm.
 
-These reference links point to generated files in the local, Git-ignored
-`results/` directory. They are not included in a source-only clone.
+## Installation
 
-Regenerate the standalone HTML from the saved Markdown and figures with
-`uv run --locked modulator-report`. This performs
-no new simulation and embeds the figures and linked data attachments. It
-requires an existing `results/REPORT.md` and its referenced assets; use
-`--source` and `--output` to render another saved Markdown report.
+The commands below use a Linux shell. You need Git and internet access for the
+initial installation. GPU execution additionally requires a compatible NVIDIA
+GPU and driver. A CPU-only installation is also supported.
 
-The default design is **10 x 10 um, 300 nm diameter, minimum 450 nm
-center-to-center distance, 10 nm pixels, and at least 30% hole area**. This
-requires 425 holes and gives 30.0415% continuous hole area. The minimum edge
-gap is 150 nm. Changing density changes the integer count, rounded upward;
-it does not change hole diameter or silently relax the spacing.
+### 1. Install uv
 
-## Project environment (uv)
-
-This directory is a self-contained uv project with its own `.venv`. Python
-**3.14.8** is pinned in `.python-version`; `pyproject.toml` declares the project
-and dependencies, and `uv.lock` records the resolved package versions and
-hashes. The existing source files and results retain their paths.
-
-The default `gpu` dependency group installs JAX with CUDA 13 support on Linux
-x86-64, including its CUDA runtime libraries. The host must supply a compatible
-NVIDIA driver. The [JAX installation guide](https://docs.jax.dev/en/latest/installation.html)
-specifies driver 580 or newer for CUDA 13. GPU 0 is used by default; select
-another allocated GPU with `CUDA_VISIBLE_DEVICES` when appropriate.
-
-Run these commands from this project directory; shell activation is optional:
+If [uv](https://docs.astral.sh/uv/getting-started/installation/) is not installed:
 
 ```bash
-cd /gpfs/exfel/data/scratch/kkonstantin/Projects/Modulator_design
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
 
-# Install exactly the locked project dependencies into this directory's .venv.
+Open a new terminal so the installer’s PATH changes take effect, then check:
+
+```bash
+uv --version
+```
+
+### 2. Clone the repository
+
+```bash
+git clone --branch main https://github.com/Kharitok/Modulator_design.git
+cd Modulator_design
+```
+
+Run the remaining commands from this cloned directory. No paths or Python
+environments from the original developer’s machine are needed.
+
+### 3. Create the environment and run a design
+
+Choose either the GPU or CPU instructions below. Both create a local `.venv`
+and install the versions recorded in `uv.lock`. Python **3.14.8** is pinned in
+`.python-version`; uv [downloads Python if needed](https://docs.astral.sh/uv/guides/install-python/).
+No Conda environment or manual activation is required. `uv run` selects the
+project environment automatically, and `--locked` prevents changes to the
+committed dependency resolution.
+
+**NVIDIA GPU — Linux x86-64**
+
+The default dependency group installs JAX with CUDA 13 runtime libraries.
+The host needs a compatible NVIDIA GPU and driver **580 or newer**; see the
+[JAX installation guide](https://docs.jax.dev/en/latest/installation.html).
+The initial GPU dependency download is several gigabytes.
+
+```bash
 uv sync --locked
 
-# Check which Python and JAX devices the project uses.
+# Check the selected interpreter and available JAX devices.
 uv run --locked python -c 'import sys, jax; print(sys.executable); print(jax.devices())'
 
-# Default 30% reference. Choose a fresh output directory for each run.
-uv run --locked modulator-design \
-  --config example_config.json --output results/my_30pct
+# Run the example; the output directory is created automatically.
+uv run --locked modulator-design --config example_config.json
+```
 
-# Compare densities, with a bounded search at each density.
-uv run --locked modulator-design \
-  --sweep-fill 0.25 0.30 0.32 0.35 0.38 0.40 --output results/my_sweep
+The device list should contain `CudaDevice` entries for GPU execution. On a
+cluster, run inside a GPU allocation. JAX uses the first visible GPU by default;
+`CUDA_VISIBLE_DEVICES` can restrict which devices are visible.
 
-# Explicit count and a different rectangular extent; radius is also accepted.
+**CPU only**
+
+Skip the GPU dependencies and select the NumPy calculation backend:
+
+```bash
+uv sync --locked --no-group gpu
+
+uv run --locked --no-group gpu modulator-design \
+  --backend numpy --config example_config.json
+```
+
+**Keep `--no-group gpu` on every CPU-only `uv run` command**, including help,
+tests, and report conversion. Omitting it enables the default GPU dependency
+group again. CPU-only installation includes base JAX, but excludes CUDA plugins
+and runtime packages.
+
+## Where results are saved
+
+If neither the command line nor the JSON configuration specifies an output
+path, each run creates:
+
+```text
+results/run_YYYYMMDDTHHMMSSZ/
+```
+
+The timestamp uses **UTC with one-second resolution**. The path is relative to
+your shell’s current working directory. Following the clone instructions above
+therefore saves results under your own `Modulator_design/results/` directory.
+The program creates `results/` and the run directory if they do not exist.
+
+To choose another location:
+
+```bash
+uv run --locked modulator-design \
+  --config example_config.json --output results/my_design
+```
+
+Absolute output paths are accepted too. Choose a new or empty directory:
+existing nonempty directories are refused. Give simultaneous runs distinct
+`--output` paths because default timestamps can coincide within the same second.
+
+A successful run contains:
+
+```text
+results/run_YYYYMMDDTHHMMSSZ/
+├── settings.json                 # Geometry and sampling settings
+├── summary.json                  # Metrics and software/device information
+├── initialization.json           # Feasibility-search diagnostics
+├── traces.json                   # Sampling and order traces
+├── sampling.npz                  # Final centers and production snapshots
+├── reference_statistics.npz       # Diagnostic reference realizations
+├── progress.log
+├── sweep_summary.json            # Status, also written for a single target
+├── chain_00/
+│   ├── centers_um.csv             # Continuous hole centers in micrometers
+│   ├── layout.svg                 # Exact circular-hole geometry
+│   ├── design.npz                 # Phase amplitude and normalized Fourier data
+│   ├── diagnostics.npz            # Spatial and spectral statistics
+│   ├── pair_statistics.csv
+│   ├── metrics.json
+│   ├── optics.png
+│   └── statistics.png
+└── chain_01/, chain_02/, ...
+```
+
+Open the PNG figures to inspect the design, diffraction, and correlations.
+CSV and SVG files contain the continuous geometry; `design.npz` contains its
+raster representation. The default is three independent chains, with every
+final layout retained.
+
+Generated runs and reference reports are ignored by Git. A new clone has no
+precomputed results and creates its own outputs. A design run does not
+automatically create a Markdown or standalone HTML report.
+
+## Change the design parameters
+
+Edit [example_config.json](example_config.json), or pass command-line options.
+Explicit options override the corresponding JSON settings.
+
+| Parameter | Option | Default |
+|---|---|---:|
+| Square side | `--side-um` | 10 µm |
+| Rectangular extent | `--width-um`, `--height-um` | Each uses the square side |
+| Hole diameter | `--diameter-nm` | 300 nm |
+| Hole radius, as an alternative | `--radius-nm` | Not specified |
+| Minimum center spacing | `--separation-nm` | 450 nm |
+| Raster pixel size | `--pixel-nm` | 10 nm |
+| Hole area fraction | `--fill-fraction` | 0.30 |
+| Explicit hole count, as an alternative | `--count` | Derived from area fraction |
+| Random seed | `--seed` | 42 |
+
+Use diameter **or** radius, and count **or** area fraction. The count is rounded
+upward to meet a requested area fraction. Minimum center spacing must be at
+least the hole diameter, every hole must fit inside the extent, and each extent
+must be an integer multiple of the pixel size.
+
+On the CLI, hole size, spacing, and pixels use **nanometers**; overall extents
+use **micrometers**. The Python API uses micrometers for all lengths.
+
+```bash
+# A rectangle with an explicit count.
 uv run --locked modulator-design \
   --width-um 12 --height-um 8 --radius-nm 150 --count 400 \
   --separation-nm 450 --pixel-nm 10 --output results/rectangle
 
-# Longer sampling and finer reciprocal-space sampling of the finite aperture.
+# Compare hole area fractions.
 uv run --locked modulator-design \
-  --fill-fraction 0.30 --burn-sweeps 20000 --sample-sweeps 20000 \
-  --snapshots 40 --pad-factor 2 --output results/long_padded
+  --sweep-fill 0.25 0.30 0.32 0.35 --output results/density_sweep
 
-# CPU calculation using the same installed environment.
-uv run --locked modulator-design \
-  --backend numpy --fill-fraction 0.30 --output results/cpu
-
-# Regenerate the existing HTML report; no new simulations.
-uv run --locked modulator-report
-
-uv run --locked python -B -m unittest discover -s tests -v
-uv run --locked python -B tests/validate_saved_results.py
+# List all available options.
+uv run --locked modulator-design --help
 ```
 
-The original script commands also work, for example
-`uv run --locked python -B design_modulator.py --help`, or invoke
-`.venv/bin/python` directly. To activate manually, use `source .venv/bin/activate`.
-`uv run` selects the project environment without activation.
+For CPU-only use, add `--no-group gpu` after `--locked` and `--backend numpy`
+after `modulator-design`, as in the installation example.
 
-For an installation without CUDA dependencies, use `uv sync --locked --no-group gpu`
-and keep `--no-group gpu` on subsequent `uv run` commands. For example:
-`uv run --locked --no-group gpu modulator-design --backend numpy --output results/cpu_only`.
-A plain `uv sync --locked` restores the default GPU dependencies.
+Sweeps create an indexed subdirectory for each target and a combined
+`density_comparison.png`. A failed target gets `failure.json` and no invalid
+layout. A sweep continues after a feasibility-search failure; its exit code
+is 0 if any target succeeds and 2 if all fail. Check `sweep_summary.json` for
+the outcome of every target.
 
-The original `SPI_VAE/.venv` was used to generate the historical reference
-results and is not used or modified by this project's uv setup. Those results
-retain their original software metadata and reproduction commands. Scientific
-library versions in the new environment are pinned by `uv.lock`; reruns may
-differ slightly from the historical environment. Application caches stay under
-this project's `.cache` directory.
+## How the modulator is designed
 
-The project layout is:
+1. Determine the requested hole count and allowed center positions.
+2. Generate independent random arrangements containing all centers. Initial
+   arrangements may violate the spacing constraint; no lattice is used.
+3. Relax short-range separation penalties with JAX, then polish candidates
+   with a bounded CPU optimizer. Retain only valid arrangements. The NumPy
+   backend skips JAX relaxation and uses the CPU optimizer directly.
+4. Sample each valid arrangement with hard-core Monte Carlo: 95% local moves
+   and 5% proposals to relocate a center anywhere in the allowed region.
+   Reject proposals violating the walls or spacing. Movement size adapts
+   during burn-in and stays fixed during production.
+5. Rasterize each final layout and calculate diffraction and spatial statistics.
+   The FFT evaluates the result; it does not guide placement or select a
+   favorable final sample.
+
+JAX accelerates batched relaxation and Fourier calculations on one device.
+Numba compiles sequential Monte Carlo moves on CPU. One run is not distributed
+across multiple GPUs.
+
+The target distribution is uniform over valid continuous configurations at
+fixed hole count. Finite runs do not certify equilibrium or globally optimal
+randomness. Spacing, boundaries, and high density force correlations; dense
+arrangements can become trapped or ordered. Search failure is not proof that
+packing is impossible. Count and minimum spacing are not silently reduced.
+
+| Sampling option | Default | Purpose |
+|---|---:|---|
+| `--init-attempts` | 12 | Potential independent starting arrangements |
+| `--relax-steps` | 2,500 | JAX relaxation steps per arrangement |
+| `--chains` | 3 | Valid independently initialized chains required |
+| `--burn-sweeps` | 6,000 | Adaptive initial sampling |
+| `--sample-sweeps` | 4,000 | Production sampling |
+| `--snapshots` | 8 | Correlated production snapshots per chain |
+
+One sweep means N proposed moves. Increase initialization attempts or relaxation
+steps to investigate feasibility, and sampling sweeps to investigate mixing.
+More computation does not guarantee either.
+
+## Optical model and diagnostics
+
+Vacuum holes have amplitude transmission **+1**, and solid material has
+amplitude **−1**, representing a π phase shift with no absorption. Thus
+`t = -1 + 2 * hole_mask` and `abs(t)**2 = 1` inside the aperture. The model
+assumes uniform coherent illumination.
+
+Saved optical power is the squared magnitude of a normalized `fft2` and sums
+to one. Raw and mean-subtracted diffraction are both retained. `--pad-factor 2`
+adds zeros outside the aperture to sample its Fourier transform more finely;
+it does not increase real-space resolution. Frequencies are in cycles/µm.
+Wavelength and propagation geometry are needed for conversion to angles or
+detector coordinates.
+
+Circular holes impose their own diffraction envelope. A separate continuous-
+center structure factor isolates placement correlations from this form factor.
+Further diagnostics include pair correlation `g(r)`, Ripley K/L, nearest-neighbor
+distances, local/global sixfold order, angular spectrum harmonics, calibrated
+window-count variance, and linear amplitude autocovariance.
+
+Reference envelopes are descriptive, not formal confidence intervals. Snapshots
+within a chain remain correlated. Low global order can coexist with locally
+ordered domains. See [docs/design.md](docs/design.md) for the scientific design
+and validation scope.
+
+## Project structure
 
 ```text
 Modulator_design/
-├── pyproject.toml          # Package metadata, dependencies, and CLI commands
-├── uv.lock                 # Exact dependency resolution
-├── .python-version         # Python 3.14.8
-├── .venv/                  # Local environment, ignored by Git
-├── modulator/              # Geometry, sampling, analysis, and report modules
-├── design_modulator.py     # Existing design CLI
-├── build_html_report.py    # Existing HTML report generator
-├── example_config.json
-├── tests/
-├── docs/
-└── results/                # Generated designs and reports, ignored by Git
+├── pyproject.toml            # Dependencies, package metadata, CLI commands
+├── uv.lock                   # Locked versions and hashes
+├── .python-version           # Python 3.14.8
+├── design_modulator.py       # Design CLI and density-sweep orchestration
+├── build_html_report.py      # Optional Markdown-to-HTML report converter
+├── example_config.json       # Editable reference settings
+├── modulator/
+│   ├── geometry.py           # Constraints, initialization, relaxation, sampling
+│   ├── analysis.py           # Rasterization, Fourier and spatial statistics
+│   └── report.py             # Data/layout exports, figures, and summaries
+├── tests/                    # Unit/integration checks and saved-result audit
+└── docs/                     # Scientific design and implementation notes
 ```
 
-Keep `pyproject.toml`, `uv.lock`, and `.python-version` together when sharing the
-source. The environment, caches, packaging outputs, and generated `results/`
-are ignored by `.gitignore` and remain available on the local filesystem.
+Installation creates `.venv/`; designs create `results/`; application caches
+use `.cache/`. These directories are ignored by Git. Share the source and
+`uv.lock` rather than copying an environment from another machine. The original
+scripts also work with `uv run --locked python`.
 
-`--help` lists all parameters. JSON keys use the argument names with underscores,
-as shown in `example_config.json`. Explicit CLI options override JSON; specifying
-`--count` replaces a configured fill fraction, for example. Radius and diameter
-are alternatives, as are count, area fraction, and a density sweep. Width and
-height override the square side separately. Extents must be integer multiples
-of the requested pixel size. Existing nonempty output directories are refused.
+## Verify an installation
 
-For a difficult dense case, increase `--init-attempts` and `--relax-steps` to
-search for feasible starts, then increase burn-in and production sweeps to
-investigate equilibration. A sweep records failures and continues. Its exit
-code is 0 if any target succeeded; inspect `sweep_summary.json` for every target.
-An all-failed search returns 2. Failure is not a proof of geometric impossibility.
-
-## What randomness means here
-
-The sampling target is uniform probability density on all valid continuous
-center-coordinate configurations at fixed N. This is the maximum differential
-entropy model relative to ordinary coordinate volume given the explicit hard
-constraints. It is an approximate numerical sampler, not a certificate of
-maximal randomness. Uniform spatial intensity, equal nearest-neighbor spacing,
-and uniform probability over configurations are different objectives.
-
-1. Generate independent uniform random center sets. There is **no lattice
-   initializer** and no lattice fallback.
-2. JAX compiles a batch of independent soft-overlap relaxations on the GPU.
-   A short bounded L-BFGS-B polish on CPU finds strictly valid starts.
-3. Hard-core Metropolis sampling removes initialization bias to the extent
-   allowed by mixing: a symmetric local displacement is mixed with a 5%
-   uniform global relocation. Moves outside the center rectangle or closer
-   than the required spacing are rejected. A spatial linked-cell list speeds
-   neighbor checks. Each sweep is N random-index move attempts.
-4. Step size adapts during burn-in only, then stays fixed. The first feasible
-   starts are used; final samples are not selected by a spectral beauty score.
-
-Numba compiles sequential acceptance/rejection on the CPU. Batching those
-dependent moves into simultaneous conflicting updates would change the sampling
-law. JAX is used where batching is efficient: dense random-start relaxation,
-batch image FFTs, and center-spectrum evaluations. The initial test detected
-two RTX PRO 6000 Blackwell GPUs; the default device is GPU 0. This implementation
-batches on one device; it does not claim multi-GPU sharding. JAX memory
-preallocation is disabled by default. NumPy mode requires no JAX import.
-JAX relaxation and Fourier analysis explicitly enable double precision.
-
-At high packing fractions, hard disks develop local and eventually extended
-order even in the equilibrium maximum-entropy model. See
-[Bernard and Krauth, 2011](https://arxiv.org/abs/1102.4094).
-Consequently, demanding 38–40% hole coverage while preserving a 450 nm center
-distance can conflict with weak spatial correlations. The infinite-plane
-triangular-packing hole fraction is
-`pi/(2*sqrt(3)) * (diameter/separation)^2 = 40.31%` for this ratio. This is an
-asymptotic ordered reference, **not a rigorous upper bound for a finite square**.
-The implementation only rejects counts outright using a conservative finite
-exclusion-disk area bound; otherwise it attempts the search.
-
-## Optical model and interpreting the FFT
-
-Within the aperture, `t(x,y) = -1 + 2*h(x,y)`, where h is the union of circular
-holes sampled at pixel centers. Vacuum holes have amplitude +1, and the solid
-has amplitude exp(i*pi) = -1. Thus `abs(t)**2 = 1` throughout the aperture:
-this is a pure phase modulator, not an absorbing amplitude mask. The model
-assumes uniform coherent illumination and neglects absorption and material
-dispersion. Continuous coordinates, not raster pixels, define the fabrication
-geometry; sampling on 10 nm pixels introduces a small area error.
-
-For M original image pixels and P padded image pixels:
-
-```python
-amplitude = fftshift(fft2(t, s=padded_shape)) / sqrt(M * P)
-power = abs(amplitude)**2
+```bash
+uv run --locked python -B -m unittest discover -s tests -v
 ```
 
-`sum(power) = mean(abs(t)**2) = 1`. Padding inserts zeros outside the finite
-aperture; no holes wrap across the aperture boundaries. At padding factor 1,
-the FFT samples frequencies spaced by 1/L: the constant square background
-contributes only to the sampled DC mode. Use factor 2 or more to resolve the
-finite square's forward lobe and sidelobes between those frequencies. Zero
-padding interpolates reciprocal-space sampling and adds no spatial resolution.
-At factor 1 the forward-mode fraction is `(2*f_pixel - 1)**2`; near 30% hole
-area this is about 16%, leaving about 84% in other sampled modes. For a padded
-FFT the single DC-pixel power is smaller; it is not the integrated forward-lobe
-power. `unpad_forward_mode_fraction` is kept distinct in the metrics.
+CPU-only version:
 
-Both raw and mean-subtracted optical diffraction are saved. Circular holes
-produce a radial form factor, including a first zero near 4.07 cycles/um for
-300 nm holes. A broad ring is not automatically a crystalline Bragg peak;
-look at its angular structure, radial width, and independent realizations.
-The separate continuous-center structure factor removes the hole form factor
-and subtracts the known finite-window uniform mean:
-
-```text
-rho(f) = sum_j exp(-2*pi*i*f.r_j)
-w(f) = normalized Fourier transform of the rectangle accessible to centers
-S_connected = abs(rho - N*w)**2 / N
-S_normalized = S_connected / (1 - abs(w)**2)    # away from DC
+```bash
+uv run --locked --no-group gpu python -B -m unittest discover -s tests -v
 ```
 
-For fixed-N independent uniform centers the last image has expectation one
-away from DC. This window correction is a diagnostic reference convention;
-the optical FFT remains the actual phase-mask transform. All axes use
-**cycles/um**, so q in rad/um is `2*pi*f`. Photon energy/wavelength and detector
-distance are needed to convert these to scattering angles or detector pixels.
+After generating at least one successful design, independently audit the saved
+geometry and Fourier data:
 
-## Other ways to estimate correlations
-
-- **Pair correlation g(r)** locates exclusion, neighbor shells, and the decay
-  of positional oscillations. Rectangular translation weights correct the
-  finite window; fixed-N normalization gives independent centers a baseline 1.
-- **Ripley K and L−r** integrate correlations over scale. They complement,
-  rather than replace, g(r). Baselines are K=pi*r² and L−r=0 for independent
-  centers. See the [spatstat spatial-dependence notes](https://spatstat.org/Aalborg2022/notes/notes03.html).
-- **Sixfold bond order**, both `abs(mean(psi6))` and `mean(abs(psi6))`, distinguishes
-  coherent alignment from differently oriented local crystallites. Here bonds
-  use the six nearest neighbors rather than a Delaunay tessellation. Low global
-  order can coexist with strong local order.
-- **Angular spectrum harmonics m=2,4,6,12** and peak/radial-mean ratios retain
-  directional information that radial averaging would hide. A maximum from a
-  single speckle realization is descriptive, not a significance test.
-- **Nearest-neighbor distributions** reveal tight packing and irregular gaps;
-  they alone do not detect long-range order, and boundaries affect the curve.
-- **Window number variance/Fano factor** measures fluctuations at several
-  scales. The displayed reference comes from independent uniform patterns
-  using exactly the same translated-window estimator. The simple binomial
-  formula for joint pattern/window counts is not its baseline. Do not infer
-  hyperuniformity from one finite image.
-- **Linear amplitude autocovariance**, corrected for decreasing overlap at
-  large lags, reveals directional and radial structure in real space. It uses
-  a stride of two pixels for this diagnostic; the saved phase mask and optical
-  FFT retain the full requested resolution.
-
-Independent patterns without the hard separation can contain overlapping
-holes. They are mathematical references only, not candidate optical masks.
-Hard-core snapshots provide the matched constrained reference. Snapshots from
-one chain remain correlated; 10–90% envelopes are descriptive and are not
-formal confidence intervals or p-values. For publication-level inference,
-use many independent chains, longer-run convergence checks, and predeclared
-Monte Carlo/global-envelope statistics under a clearly stated null model.
-
-## Saved files and Python use
-
-Each successful density contains:
-
-- `summary.json`, `settings.json`, `initialization.json`, `traces.json`:
-  geometry, sampler settings, software/device information, scalar diagnostics,
-  and sampling traces. Success means geometrical validity, not certified mixing.
-- `sampling.npz`: final centers `(chains, N, 2)` and production snapshots
-  `(chains, snapshots, N, 2)`, in um.
-- `reference_statistics.npz`: diagnostic reference realizations and envelopes.
-- `chain_00/centers_um.csv` and `layout.svg`: continuous design coordinates and
-  exact circles. CSV origin is lower left; SVG renders the same geometry with
-  its y-axis convention. SVG physical dimensions use mm (SVG has no um unit),
-  and viewBox coordinates use um. Black is pi-phase solid; white is vacuum.
-- Per-chain `design.npz`: `centers_um`, int8 `transfer` (+1/−1), complex64
-  normalized Fourier `amplitude`, full-precision `power`, `fluctuation_power`,
-  `fx_per_um`, `fy_per_um`, and `pixel_um`.
-- Per-chain `diagnostics.npz`, `pair_statistics.csv`, `metrics.json`,
-  `optics.png`, and `statistics.png`. `g_r` uses bin midpoints; K and L use
-  upper bin edges, both saved explicitly. Lag arrays use um.
-
-Sweeps also save `sweep_summary.json` and `density_comparison.png`. Each sweep
-directory includes an index so targets that round to the same N remain
-separate. Failed targets get `failure.json` and no invalid mask.
-
-```python
-from modulator import Geometry, generate_designs
-from modulator.analysis import rasterize, diffraction
-
-g = Geometry(width_um=10, height_um=10, diameter_um=0.3,
-             separation_um=0.45, pixel_um=0.01, fill_fraction=0.30)
-batch = generate_designs(g, chains=3, seed=42, use_jax=True)
-t = rasterize(batch.centers, g)
-fft = diffraction(t, pixel_um=g.pixel_um, pad_factor=2, backend="jax")
-
-# Reload a design without any new sampling.
-import numpy as np
-with np.load("results/reference_30pct/chain_00/design.npz") as data:
-    transfer = data["transfer"]
-    padded_fft = diffraction(transfer, pixel_um=0.01, pad_factor=2, backend="jax")
+```bash
+uv run --locked python -B tests/validate_saved_results.py results
 ```
 
-JAX batching and key-handling background:
-[JAX transformations](https://docs.jax.dev/en/latest/quickstart.html),
-[JAX fft2](https://docs.jax.dev/en/latest/_autosummary/jax.numpy.fft.fft2.html).
+Add `--no-group gpu` for this command too if using the CPU-only environment.
+
+The optional `modulator-report` command converts an **existing** Markdown
+report and its referenced assets into standalone HTML. A source report must
+be supplied; historical reports are not included in the repository. Run
+`uv run --locked modulator-report --help` for its options.
